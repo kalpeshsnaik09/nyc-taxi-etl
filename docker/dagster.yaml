@@ -1,0 +1,25 @@
+# Dagster instance config (DAGSTER_HOME). Run/event storage in Postgres so the
+# webserver and daemon containers share it safely.
+storage:
+  postgres:
+    postgres_db:
+      username: {env: DAGSTER_PG_USER}
+      password: {env: DAGSTER_PG_PASSWORD}
+      hostname: {env: DAGSTER_PG_HOST}
+      db_name: {env: DAGSTER_PG_DB}
+      port: 5432
+
+# DuckDB has a single writer, so runs are serialised. Backfills queue up and run
+# one month at a time.
+run_coordinator:
+  module: dagster.core.run_coordinator
+  class: QueuedRunCoordinator
+  config:
+    max_concurrent_runs: 1
+
+run_launcher:
+  module: dagster.core.launcher
+  class: DefaultRunLauncher
+
+telemetry:
+  enabled: false

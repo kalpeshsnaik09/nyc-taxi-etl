@@ -1,0 +1,57 @@
+# docker compose up  ->  Dagster UI http://localhost:3000  |  Mailpit UI http://localhost:8025
+x-dagster: &dagster
+  build: .
+  image: nyc-taxi-etl:latest
+  environment: &env
+    DAGSTER_PG_HOST: postgres
+    DAGSTER_PG_USER: dagster
+    DAGSTER_PG_PASSWORD: dagster
+    DAGSTER_PG_DB: dagster
+    PIPELINE_SMTP_HOST: mailpit
+    PIPELINE_SMTP_PORT: "1025"
+    PIPELINE_ALERT_TO: city-ops@localhost
+    PIPELINE_ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+    PIPELINE_DUCKDB_MEMORY_LIMIT: ${DUCKDB_MEMORY_LIMIT:-4GB}
+  volumes:
+    - ./data:/opt/dagster/app/data   # local storage: raw files + warehouse.duckdb
+  depends_on:
+    postgres:
+      condition: service_healthy
+    mailpit:
+      condition: service_started
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: dagster
+      POSTGRES_PASSWORD: dagster
+      POSTGRES_DB: dagster
+    volumes:
+      - dagster-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dagster"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"   # web UI: alerts land here
+      - "1025:1025"   # SMTP
+
+  dagster-webserver:
+    <<: *dagster
+    command: ["dagster-webserver", "-h", "0.0.0.0", "-p", "3000", "-w", "workspace.yaml"]
+    ports:
+      - "3000:3000"
+
+  dagster-daemon:
+    <<: *dagster
+    # Runs schedules, sensors, the run queue and backfills; runs execute in this container.
+    command: ["dagster-daemon", "run", "-w", "workspace.yaml"]
+
+volumes:
+  dagster-pg:
